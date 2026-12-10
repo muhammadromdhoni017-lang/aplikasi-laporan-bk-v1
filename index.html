@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ROM IS COOKING BK — Live Sales Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Top Command Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">RB</div>
+        <div>
+          <div class="brand-title-row">
+            <h1>ROM IS COOKING BK</h1>
+            <span id="period-badge" class="pill pill-indigo">NOVEMBER 2026</span>
+          </div>
+          <p class="brand-subtitle">Live Executive Sales Command Center • Auto-Sync Google Sheets</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div id="sync-status-pill" class="sync-pill status-live" title="Status koneksi ke Google Sheets">
+          <span class="pulse-dot"></span>
+          <span id="sync-status-text">LIVE</span>
+          <span class="divider">•</span>
+          <span id="last-sync-time">Memuat...</span>
+          <span id="countdown-badge" class="countdown">60s</span>
+        </div>
+
+        <label class="select-compact" title="Interval auto-refresh otomatis">
+          <span>Auto:</span>
+          <select id="auto-refresh-select">
+            <option value="15">15 dtk</option>
+            <option value="30">30 dtk</option>
+            <option value="60" selected>60 dtk</option>
+            <option value="300">5 mnt</option>
+            <option value="0">Manual</option>
+          </select>
+        </label>
+
+        <button id="btn-sync-now" class="btn btn-primary" title="Ambil data terbaru dari Google Sheets sekarang">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>Sync Sekarang</span>
+        </button>
+
+        <a id="btn-open-sheet" class="btn btn-ghost" href="#" target="_blank" rel="noopener noreferrer" title="Buka Google Sheet untuk menambah data mentah">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+          <span>Buka Sheet</span>
+        </a>
+
+        <button id="btn-config-sheet" class="btn btn-ghost" title="Atur link atau ID Google Spreadsheet">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+
+        <button id="btn-theme" class="btn btn-ghost" title="Ganti tema terang/gelap">
+          <svg id="theme-icon-moon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Filter Ribbon -->
+    <div class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">Rentang Tanggal</span>
+        <div class="date-inputs">
+          <input type="date" id="filter-date-start" />
+          <span class="sep">–</span>
+          <input type="date" id="filter-date-end" />
+        </div>
+        <div class="preset-pills" id="date-presets">
+          <button type="button" class="chip active" data-preset="all">Semua</button>
+          <button type="button" class="chip" data-preset="active">Hari Aktif</button>
+          <button type="button" class="chip" data-preset="last7">7 Hari Terakhir</button>
+          <button type="button" class="chip" data-preset="last14">14 Hari Terakhir</button>
+          <button type="button" class="chip" data-preset="weekday">Weekday</button>
+          <button type="button" class="chip" data-preset="weekend">Weekend</button>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-select-wrap">
+          <span class="filter-label">Kategori Produk</span>
+          <select id="filter-category">
+            <option value="ALL">Semua Kategori</option>
+          </select>
+        </label>
+
+        <label class="filter-select-wrap">
+          <span class="filter-label">Sales (SMT)</span>
+          <select id="filter-smt">
+            <option value="ALL">Semua SMT</option>
+          </select>
+        </label>
+
+        <div class="filter-select-wrap">
+          <span class="filter-label">Basis Nilai</span>
+          <div class="segmented" id="price-mode-toggle">
+            <button type="button" class="seg-btn active" data-mode="excl">Excl. PPN</button>
+            <button type="button" class="seg-btn" data-mode="incl">Incl. PPN</button>
+          </div>
+        </div>
+
+        <button type="button" id="btn-reset-filters" class="btn btn-sm btn-ghost hidden">Reset Filter</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="container">
+    <div id="warning-banner" class="alert-banner hidden"></div>
+
+    <!-- Row 1: 6 Executive KPI Cards -->
+    <section class="kpi-grid" aria-label="Ringkasan KPI Utama">
+      <article class="kpi-card kpi-primary">
+        <div class="kpi-top">
+          <span class="kpi-title">Total Penjualan</span>
+          <span id="kpi-sales-badge" class="badge badge-indigo">MTD</span>
+        </div>
+        <div id="kpi-total-sales" class="kpi-value">Rp0</div>
+        <div class="kpi-sub">
+          <span>Target: <strong id="kpi-target-val">Rp0</strong></span>
+          <span id="kpi-sales-meta" class="muted">–</span>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-title">% Pencapaian & Proyeksi</span>
+          <span id="kpi-pace-badge" class="badge badge-emerald">On Track</span>
+        </div>
+        <div id="kpi-ach-pct" class="kpi-value">0.0%</div>
+        <div class="progress-track"><div id="kpi-ach-bar" class="progress-fill" style="width: 0%"></div></div>
+        <div class="kpi-sub">
+          <span>Proyeksi Bln: <strong id="kpi-projection">Rp0</strong></span>
+          <span id="kpi-projection-pct" class="muted">0%</span>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-title">Sisa Target / Gap</span>
+          <span class="badge badge-amber">Run Rate</span>
+        </div>
+        <div id="kpi-gap-val" class="kpi-value">Rp0</div>
+        <div class="kpi-sub">
+          <span>Butuh/Hari: <strong id="kpi-required-daily">Rp0</strong></span>
+          <span id="kpi-remaining-days" class="muted">0 hari tersisa</span>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-title">Rata-rata Daily Sales</span>
+          <span id="kpi-hit-days-badge" class="badge badge-slate">0/0 Hit</span>
+        </div>
+        <div id="kpi-avg-daily" class="kpi-value">Rp0</div>
+        <div class="kpi-sub">
+          <span>Tertinggi: <strong id="kpi-best-day">Rp0</strong></span>
+          <span id="kpi-best-day-date" class="muted">–</span>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-title">Volume & SKU Terjual</span>
+          <span id="kpi-sku-badge" class="badge badge-indigo">0 SKU</span>
+        </div>
+        <div id="kpi-total-qty" class="kpi-value">0 Unit</div>
+        <div class="kpi-sub">
+          <span>Avg/Unit: <strong id="kpi-asp">Rp0</strong></span>
+          <span id="kpi-tx-count" class="muted">0 baris item</span>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-title">Performa Tim SMT</span>
+          <span id="kpi-smt-hit-badge" class="badge badge-emerald">0/13 >=100%</span>
+        </div>
+        <div id="kpi-smt-total" class="kpi-value">Rp0</div>
+        <div class="kpi-sub">
+          <span>Non-Target: <strong id="kpi-smt-nontarget">Rp0</strong></span>
+          <span id="kpi-smt-active-count" class="muted">0 aktif</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Row 2: Dual Main Charts -->
+    <section class="grid-2-wide">
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Tren Penjualan Harian vs Daily Target</h2>
+            <p class="panel-sub">Hijau = Capai/Lampaui target harian • Klik batang grafik untuk lihat detail tanggal</p>
+          </div>
+          <span id="daily-chart-summary" class="pill pill-slate">–</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="chart-daily-sales"></canvas>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Kumulatif MTD Sales vs Target & Proyeksi</h2>
+            <p class="panel-sub">Perbandingan akselerasi realisasi aktual terhadap kurva target bulanan</p>
+          </div>
+          <span id="mtd-chart-summary" class="pill pill-indigo">–</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="chart-mtd-cumulative"></canvas>
+        </div>
+      </article>
+    </section>
+
+    <!-- Row 3: 3 Analytical Breakdown Panels -->
+    <section class="grid-3">
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Pola Hari (Senin – Minggu)</h2>
+            <p class="panel-sub">Rata-rata omzet per hari untuk strategi shift & promo</p>
+          </div>
+          <span id="dow-best-pill" class="pill pill-emerald">–</span>
+        </div>
+        <div class="chart-wrap chart-sm">
+          <canvas id="chart-dow"></canvas>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Bauran Kategori Produk (Artikel)</h2>
+            <p class="panel-sub">Klik kategori untuk memfilter seluruh produk & tabel</p>
+          </div>
+          <span id="cat-count-pill" class="pill pill-slate">–</span>
+        </div>
+        <div class="category-split">
+          <div class="chart-wrap chart-donut">
+            <canvas id="chart-category"></canvas>
+          </div>
+          <div id="category-legend" class="category-legend"></div>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Ringkasan Pencapaian & Audit Data</h2>
+            <p class="panel-sub">Rekonsiliasi antara Tab ARTIKEL, Tab SMT, dan Target</p>
+          </div>
+        </div>
+        <div id="audit-insights" class="insights-list"></div>
+      </article>
+    </section>
+
+    <!-- Row 4: SMT Leaderboard & Daily Heatmap Matrix -->
+    <section class="grid-2-equal">
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Leaderboard Sales Marketing Team (SMT)</h2>
+            <p class="panel-sub">Klik nama SMT untuk melihat detail tren harian & riwayat penjualan pribadi</p>
+          </div>
+          <div class="panel-actions">
+            <div class="segmented" id="smt-scope-toggle">
+              <button type="button" class="seg-btn active" data-scope="core">Tim Target (13)</button>
+              <button type="button" class="seg-btn" data-scope="all">Semua (19)</button>
+            </div>
+          </div>
+        </div>
+        <div class="table-wrap table-scroll-md">
+          <table class="data-table" id="table-smt-leaderboard">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Nama SMT</th>
+                <th class="num">Aktif</th>
+                <th class="num">Target</th>
+                <th class="num">Realisasi</th>
+                <th style="min-width:110px">% Ach</th>
+                <th class="num">Gap</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Matriks Heatmap Aktivitas Harian SMT</h2>
+            <p class="panel-sub">Intensitas penjualan harian setiap SMT per tanggal (hover untuk nilai persis)</p>
+          </div>
+          <div class="heatmap-legend">
+            <span>0</span>
+            <span class="hm-box lv0"></span>
+            <span class="hm-box lv1"></span>
+            <span class="hm-box lv2"></span>
+            <span class="hm-box lv3"></span>
+            <span class="hm-box lv4"></span>
+            <span>Tinggi</span>
+          </div>
+        </div>
+        <div id="smt-heatmap-container" class="heatmap-scroll"></div>
+      </article>
+    </section>
+
+    <!-- Row 5: Multi-Tab Deep Data Explorer -->
+    <section class="panel">
+      <div class="panel-header explorer-header">
+        <div class="tab-bar" role="tablist" id="explorer-tabs">
+          <button type="button" class="tab-btn active" data-tab="top-sku">Top Artikel / SKU</button>
+          <button type="button" class="tab-btn" data-tab="raw-artikel">Data Mentah ARTIKEL <span id="badge-raw-artikel" class="tab-count">0</span></button>
+          <button type="button" class="tab-btn" data-tab="raw-smt">Data Mentah SMT <span id="badge-raw-smt" class="tab-count">0</span></button>
+          <button type="button" class="tab-btn" data-tab="daily-rekap">Rekap Harian Target <span id="badge-daily-rekap" class="tab-count">0</span></button>
+        </div>
+
+        <div class="explorer-tools">
+          <div class="search-box">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" id="explorer-search" placeholder="Cari SKU, artikel, nama SMT, atau tanggal..." />
+          </div>
+          <select id="sku-sort-select" class="select-sm">
+            <option value="sales">Urut: Nilai Penjualan</option>
+            <option value="qty">Urut: Qty Terjual</option>
+            <option value="days">Urut: Frekuensi Hari</option>
+          </select>
+          <button type="button" id="btn-export-csv" class="btn btn-sm btn-ghost">Export CSV</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table" id="explorer-table">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="pagination-bar" id="explorer-pagination">
+        <span id="pagination-info" class="muted">Menampilkan 0 data</span>
+        <div class="pagination-btns">
+          <button type="button" id="btn-prev-page" class="btn btn-sm btn-ghost">Sebelumnya</button>
+          <span id="page-indicator" class="page-ind">1 / 1</span>
+          <button type="button" id="btn-next-page" class="btn btn-sm btn-ghost">Berikutnya</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Slide-over Drawer for SMT / Date Drilldown -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="detail-drawer" class="drawer hidden" aria-label="Detail Drilldown">
+    <div class="drawer-header">
+      <div>
+        <h3 id="drawer-title">Detail</h3>
+        <p id="drawer-subtitle" class="muted">–</p>
+      </div>
+      <button type="button" id="btn-close-drawer" class="btn btn-ghost btn-sm">Tutup</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <!-- Config Modal for Spreadsheet ID -->
+  <div id="modal-config" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-config-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-config-title">Pengaturan Koneksi Google Sheet</h3>
+        <button type="button" id="btn-close-modal" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <form id="form-config-sheet" class="modal-body">
+        <p class="muted" style="margin-bottom: 12px;">
+          Tempelkan URL Google Sheet atau Spreadsheet ID baru. Pastikan akses berbagi diset minimal <strong>Siapa saja yang memiliki link dapat melihat</strong> agar web app dapat menarik data otomatis.
+        </p>
+        <label class="form-field">
+          <span>URL atau ID Google Spreadsheet</span>
+          <input type="text" id="input-spreadsheet-url" required placeholder="https://docs.google.com/spreadsheets/d/..." />
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-config" class="btn btn-ghost">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan & Sync</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
