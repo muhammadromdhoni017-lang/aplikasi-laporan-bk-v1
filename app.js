@@ -1,6 +1,31 @@
 (() => {
   "use strict";
 
+  const DEFAULT_SPREADSHEET_ID = "1aZp7qHTBCTy2TsU8uWqaIgw-62MzhlQd5YHU76f6osw";
+  const DEFAULT_GIDS = {
+    "TARGET 2026": "0",
+    "REKAP SMT DAILY SALES": "1360986116",
+    "ARTIKEL": "1191034230",
+    "SMT": "1119919167",
+  };
+
+  const MONTH_MAP = {
+    january: 1, januari: 1, jan: 1,
+    february: 2, februari: 2, feb: 2,
+    march: 3, maret: 3, mar: 3,
+    april: 4, apr: 4,
+    may: 5, mei: 5,
+    june: 6, juni: 6, jun: 6,
+    july: 7, juli: 7, jul: 7,
+    august: 8, agustus: 8, aug: 8, agu: 8,
+    september: 9, sep: 9, sept: 9,
+    october: 10, oktober: 10, oct: 10, okt: 10,
+    november: 11, nov: 11,
+    december: 12, desember: 12, dec: 12, des: 12,
+  };
+
+  const DAY_NAMES_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
   const PALETTE = [
     "#4f46e5", "#0ea5e9", "#10b981", "#f59e0b",
     "#ec4899", "#8b5cf6", "#14b8a6", "#f97316", "#64748b"
@@ -23,7 +48,7 @@
       smt: "ALL",
       priceMode: "excl",
     },
-    smtScope: "core", // 'core' | 'all'
+    smtScope: "core",
     explorerTab: "top-sku",
     explorerSearch: "",
     skuSort: "sales",
@@ -42,6 +67,382 @@
   };
 
   const $ = (id) => document.getElementById(id);
+
+  // --- GOOGLE SHEETS PARSER ENGINE (PORTED FROM SERVER.PY) ---
+
+  function extractSpreadsheetId(value) {
+    const val = String(value || "").trim();
+    const match = val.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+    if (match) return match[1];
+    if (/^[a-zA-Z0-9_-]{20,}$/.test(val)) return val;
+    return DEFAULT_SPREADSHEET_ID;
+  }
+
+  function getSavedSpreadsheetId() {
+    try {
+      const saved = localStorage.getItem("rom_spreadsheet_id");
+      if (saved) return extractSpreadsheetId(saved);
+    } catch (_) {}
+    return DEFAULT_SPREADSHEET_ID;
+  }
+
+  function parseNumber(value) {
+    if (value === null || value === undefined) return 0;
+    if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+    let text = String(value).trim();
+    if (!text || ["-", "N/A", "#N/A", "#DIV/0!", "#VALUE!"].includes(text)) return 0;
+    let negative = false;
+    if (text.startsWith("(") && text.endsWith(")")) {
+      negative = true;
+      text = text.slice(1, -1);
+    }
+    text = text.replace(/Rp/gi, "").replace(/%/g, "").replace(/\s+/g, "");
+    if (text.includes(",") && text.includes(".")) {
+      if (text.lastIndexOf(".") > text.lastIndexOf(",")) {
+        text = text.replace(/,/g, "");
+      } else {
+        text = text.replace(/\./g, "").replace(/,/g, ".");
+      }
+    } else if (text.includes(",")) {
+      const parts = text.split(",");
+      if (parts.length > 1 && parts.slice(1).every((p) => p.length === 3)) {
+        text = parts.join("");
+      } else {
+        text = text.replace(/,/g, ".");
+      }
+    }
+    const num = parseFloat(text);
+    if (Number.isNaN(num)) return 0;
+    return negative ? -num : num;
+  }
+
+  function getEnglishDayName(year, month, day) {
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (Number.isNaN(dt.getTime())) return "";
+    const jsDay = dt.getUTCDay(); // 0=Sun..6=Sat
+    return DAY_NAMES_EN[(jsDay + 6) % 7];
+  }
+
+  function parseDateString(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return ["", ""];
+
+    // Format: "Sunday, 1 November 2026" or "1 November 2026"
+    const m = text.match(/^(?:[A-Za-z]+,\s*)?(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+    if (m) {
+      const day = parseInt(m[1], 10);
+      const month = MONTH_MAP[m[2].toLowerCase()];
+      const year = parseInt(m[3], 10);
+      if (month) {
+        const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        return [iso, getEnglishDayName(year, month, day)];
+      }
+    }
+
+    // Format: YYYY-MM-DD
+    const ymd = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (ymd) {
+      const y = parseInt(ymd[1], 10), mo = parseInt(ymd[2], 10), d = parseInt(ymd[3], 10);
+      return [`${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`, getEnglishDayName(y, mo, d)];
+    }
+
+    // Format: DD/MM/YYYY or DD-MM-YYYY
+    const dmy = text.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (dmy) {
+      const a = parseInt(dmy[1], 10), b = parseInt(dmy[2], 10), y = parseInt(dmy[3], 10);
+      const day = a <= 12 && b > 12 ? b : a;
+      const month = a <= 12 && b > 12 ? a : b;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return [`${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`, getEnglishDayName(y, month, day)];
+      }
+    }
+
+    return ["", ""];
+  }
+
+  function categorizeArticle(articleName, dept = "") {
+    const name = String(articleName || "").toUpperCase();
+    if (["WALL CLOCK", "CLOCK", "JAM "].some((k) => name.includes(k))) return "Wall Clock";
+    if (["STANDING MIRROR", "WALL MIRROR", "TABLE MIRROR", "MIRROR"].some((k) => name.includes(k))) return "Mirror";
+    if (["ARTIFICIAL", "ORCHID", "MONSTERA", "YUCCA", "CACTUS", "BONSAI", "PALM", "OLIVE", "FLOWER", "ROSE", "TULIP", "LEAF", "LEAVES", "GRASS", "PLANT"].some((k) => name.includes(k))) return "Artificial Plants";
+    if (["VASE", "PLANTER", "POT "].some((k) => name.includes(k))) return "Vase & Planter";
+    if (name.includes("FIGURINE") || name.includes("STATUE") || name.includes("SCULPTURE")) return "Figurine & Decor";
+    if (["WALL ART", "WALL DECOR", "CANVAS", "PAINTING", "FRAME", "POSTER"].some((k) => name.includes(k))) return "Wall Art & Canvas";
+    if (["CANDLE", "LANTERN", "LAMP", "DIFFUSER", "AROMA"].some((k) => name.includes(k))) return "Lighting & Aroma";
+    if (["BATTERY", "HOOK", "TAPE", "ACCESSOR"].some((k) => name.includes(k))) return "Accessories";
+    return String(dept || "").trim() || "Home Decor Lainnya";
+  }
+
+  function parseCsvText(text) {
+    const rows = [];
+    let row = [];
+    let field = "";
+    let inQuotes = false;
+    const clean = text.replace(/^\uFEFF/, "");
+
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      const next = clean[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          field += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          field += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ",") {
+          row.push(field);
+          field = "";
+        } else if (ch === "\r" && next === "\n") {
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = "";
+          i++;
+        } else if (ch === "\n" || ch === "\r") {
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = "";
+        } else {
+          field += ch;
+        }
+      }
+    }
+    if (field.length > 0 || row.length > 0) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  async function fetchSheetCsv(spreadsheetId, sheetName, gid = null) {
+    const nonce = Date.now();
+    const urls = [];
+    if (gid !== null && spreadsheetId === DEFAULT_SPREADSHEET_ID) {
+      urls.push(`https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv&gid=${gid}&t=${nonce}`);
+    }
+    urls.push(`https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}&t=${nonce}`);
+
+    let lastErr = null;
+    for (const url of urls) {
+      try {
+        const resp = await fetch(url, { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const text = await resp.text();
+        if (text.trimStart().startsWith("<!DOCTYPE html") || text.slice(0, 300).toLowerCase().includes("<html")) {
+          throw new Error("Spreadsheet membutuhkan akses publik (Anyone with the link).");
+        }
+        return parseCsvText(text);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw new Error(`Gagal mengambil sheet '${sheetName}': ${lastErr?.message || lastErr}`);
+  }
+
+  function parseTargetSheet(rows) {
+    const meta = { period_label: "LIVE DATA", monthly_target: 0 };
+    const daily_targets = [];
+
+    if (rows.length > 0) {
+      const topTokens = rows[0].map((c) => String(c || "").trim()).filter(Boolean);
+      const monthTok = topTokens.find((t) => MONTH_MAP[t.toLowerCase()]) || "";
+      const yearTok = topTokens.find((t) => /^20\d{2}$/.test(t)) || "";
+      if (monthTok && yearTok) {
+        meta.period_label = `${monthTok.toUpperCase()} ${yearTok}`;
+      }
+      rows[0].forEach((val, idx) => {
+        const s = String(val || "");
+        if (s.toUpperCase().includes("TARGET") && idx + 1 < rows[0].length) {
+          meta.monthly_target = parseNumber(rows[0][idx + 1]);
+        } else if (/^[\d,\.]+$/.test(s.trim()) && parseNumber(s) > 1000000) {
+          meta.monthly_target = parseNumber(s);
+        }
+      });
+    }
+
+    let headerIdx = -1;
+    for (let i = 0; i < Math.min(10, rows.length); i++) {
+      const joined = rows[i].map((c) => String(c || "").toUpperCase()).join(" ");
+      if (joined.includes("DAILY TARGET") && joined.includes("MTD TARGET")) {
+        headerIdx = i;
+        break;
+      }
+    }
+
+    const startIdx = headerIdx >= 0 ? headerIdx + 1 : 2;
+    for (let i = startIdx; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || r.length < 5) continue;
+      const dayNumStr = String(r[0] || "").trim();
+      if (!/^\d+$/.test(dayNumStr)) continue;
+      const dayNum = parseInt(dayNumStr, 10);
+      const rawDate = String(r[2] || "").trim();
+      const [isoDate, parsedDay] = parseDateString(rawDate);
+      const dayName = String(r[1] || "").trim() || parsedDay;
+      if (!isoDate) continue;
+
+      daily_targets.push({
+        day_num: dayNum,
+        day_name: dayName,
+        date: isoDate,
+        raw_date: rawDate,
+        daily_target: parseNumber(r[3]),
+        mtd_target: parseNumber(r[4]),
+        sheet_daily_sales: parseNumber(r[7]),
+        sheet_mtd_sales: parseNumber(r[8]),
+      });
+    }
+
+    if (meta.monthly_target <= 0 && daily_targets.length > 0) {
+      meta.monthly_target = daily_targets.reduce((s, d) => s + d.daily_target, 0);
+    }
+    return [meta, daily_targets];
+  }
+
+  function parseRekapSheet(rows) {
+    const roster = [];
+    if (!rows.length) return roster;
+    const header = rows[0].map((c) => String(c || "").trim());
+    const dateCols = [];
+    header.forEach((col, idx) => {
+      const [iso] = parseDateString(col);
+      if (iso) dateCols.push([idx, iso]);
+    });
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || !String(r[0] || "").trim()) continue;
+      const name = String(r[0]).trim();
+      if (name.toUpperCase() === "TOTAL") continue;
+      const target = parseNumber(r[1]);
+      const mtd = parseNumber(r[2]);
+      const dailyMap = {};
+      for (const [idx, iso] of dateCols) {
+        if (idx < r.length) {
+          const val = parseNumber(r[idx]);
+          if (val) dailyMap[iso] = val;
+        }
+      }
+      roster.push({ name, target, sheet_mtd: mtd, daily_map: dailyMap });
+    }
+    return roster;
+  }
+
+  function parseArtikelSheet(rows) {
+    if (!rows.length) return [];
+    const header = rows[0].map((c) => String(c || "").trim().toLowerCase());
+    const colIdx = {};
+    header.forEach((name, i) => { if (name) colIdx[name] = i; });
+
+    const iDate = colIdx["date"] ?? 0;
+    const iCode = colIdx["code"] ?? 1;
+    const iDept = colIdx["dept"] ?? 2;
+    const iSku = colIdx["sku"] ?? 3;
+    const iArticle = colIdx["article"] ?? 4;
+    const iQty = colIdx["qty"] ?? 5;
+    const iPrice = colIdx["price"] ?? 6;
+    const iPpn = colIdx["price in. ppn"] ?? 7;
+
+    const items = [];
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r) continue;
+      const rawDate = String(r[iDate] || "").trim();
+      if (!rawDate) continue;
+      const [isoDate, dayName] = parseDateString(rawDate);
+      if (!isoDate) continue;
+      const article = String(r[iArticle] || "").trim();
+      const dept = String(r[iDept] || "").trim();
+      items.push({
+        date: isoDate,
+        day_name: dayName,
+        raw_date: rawDate,
+        code: String(r[iCode] || "").trim(),
+        dept: dept || "Home Decor",
+        category: categorizeArticle(article, dept),
+        sku: String(r[iSku] || "").trim(),
+        article,
+        qty: Math.round(parseNumber(r[iQty])),
+        price: parseNumber(r[iPrice]),
+        price_ppn: parseNumber(r[iPpn]),
+      });
+    }
+    return items;
+  }
+
+  function parseSmtSheet(rows) {
+    if (!rows.length) return [];
+    const header = rows[0].map((c) => String(c || "").trim().toLowerCase());
+    const colIdx = {};
+    header.forEach((name, i) => { if (name) colIdx[name] = i; });
+
+    const iDate = colIdx["date"] ?? 0;
+    const iId = colIdx["id"] ?? 1;
+    const iName = colIdx["name"] ?? 2;
+    const iCode = colIdx["code"] ?? 3;
+    const iPrice = colIdx["price"] ?? 4;
+
+    const entries = [];
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r) continue;
+      const rawDate = String(r[iDate] || "").trim();
+      if (!rawDate) continue;
+      const [isoDate, dayName] = parseDateString(rawDate);
+      if (!isoDate) continue;
+      const name = String(r[iName] || "").trim();
+      if (!name) continue;
+      entries.push({
+        date: isoDate,
+        day_name: dayName,
+        raw_date: rawDate,
+        smt_id: String(r[iId] || "").trim(),
+        name,
+        code: String(r[iCode] || "").trim(),
+        price: parseNumber(r[iPrice]),
+      });
+    }
+    return entries;
+  }
+
+  async function buildLivePayload(spreadsheetId) {
+    const sheetNames = ["TARGET 2026", "REKAP SMT DAILY SALES", "ARTIKEL", "SMT"];
+    const fetched = await Promise.all(
+      sheetNames.map((name) => fetchSheetCsv(spreadsheetId, name, DEFAULT_GIDS[name] ?? null))
+    );
+    const [targetRows, rekapRows, artikelRows, smtRows] = fetched;
+    const [meta, daily_targets] = parseTargetSheet(targetRows);
+    const smt_roster = parseRekapSheet(rekapRows);
+    const artikel = parseArtikelSheet(artikelRows);
+    const smt_entries = parseSmtSheet(smtRows);
+
+    return {
+      status: "ok",
+      source: "live",
+      spreadsheet_id: spreadsheetId,
+      spreadsheet_url: `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`,
+      synced_at: new Date().toISOString(),
+      meta: {
+        ...meta,
+        artikel_rows: artikel.length,
+        smt_rows: smt_entries.length,
+        target_days: daily_targets.length,
+      },
+      daily_targets,
+      smt_roster,
+      artikel,
+      smt_entries,
+    };
+  }
+
+  // --- UI FORMATTING & RENDERING ---
 
   function fmtRp(val, compact = false) {
     const n = Math.round(Number(val) || 0);
@@ -80,6 +481,7 @@
 
   function showToast(msg, duration = 4000) {
     const container = $("toast-container");
+    if (!container) return;
     const el = document.createElement("div");
     el.className = "toast";
     el.textContent = msg;
@@ -96,15 +498,24 @@
 
   async function fetchDashboard(force = false) {
     const btn = $("btn-sync-now");
-    const icon = btn.querySelector("svg");
-    btn.disabled = true;
-    icon.classList.add("spin");
+    const icon = btn?.querySelector("svg");
+    if (btn) btn.disabled = true;
+    if (icon) icon.classList.add("spin");
+
+    const sheetId = getSavedSpreadsheetId();
 
     try {
-      const res = await fetch(`/api/dashboard?force=${force ? "1" : "0"}`, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      if (data.status === "error") throw new Error(data.message || "Gagal sinkronisasi");
+      let data;
+      try {
+        data = await buildLivePayload(sheetId);
+      } catch (liveErr) {
+        // Fallback ke snapshot.json jika Google Sheets gagal diakses
+        const snapRes = await fetch(`./snapshot.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!snapRes.ok) throw liveErr;
+        data = await snapRes.json();
+        data.source = "cache";
+        data.warning = liveErr.message;
+      }
 
       const newCounts = {
         artikel: data.artikel.length,
@@ -133,8 +544,8 @@
     } catch (err) {
       showToast(`Gagal sinkronisasi: ${err.message}`, 5500);
     } finally {
-      btn.disabled = false;
-      icon.classList.remove("spin");
+      if (btn) btn.disabled = false;
+      if (icon) icon.classList.remove("spin");
       resetCountdown();
     }
   }
@@ -184,7 +595,6 @@
     startInput.value = state.filters.dateStart;
     endInput.value = state.filters.dateEnd;
 
-    // Categories
     const catSelect = $("filter-category");
     const prevCat = state.filters.category;
     const cats = Array.from(new Set(d.artikel.map((x) => x.category))).sort();
@@ -193,7 +603,6 @@
     catSelect.value = cats.includes(prevCat) ? prevCat : "ALL";
     state.filters.category = catSelect.value;
 
-    // SMT
     const smtSelect = $("filter-smt");
     const prevSmt = state.filters.smt;
     const names = Array.from(new Set([
@@ -211,7 +620,6 @@
     if (!d) return new Set();
     const { dateStart, dateEnd, preset } = state.filters;
 
-    // Determine dates with actual sales for 'active', 'last7', 'last14'
     const salesDates = Array.from(new Set([
       ...d.artikel.map((x) => x.date),
       ...d.smt_entries.map((x) => x.date),
@@ -262,7 +670,6 @@
 
     const filteredTargets = d.daily_targets.filter((t) => activeDates.has(t.date));
 
-    // Daily aggregation map
     const dailyArtMap = new Map();
     const dailyQtyMap = new Map();
     for (const item of filteredArtikel) {
@@ -289,7 +696,6 @@
       };
     });
 
-    // Cumulative MTD & Linear Projection
     let cumSales = 0;
     let cumTarget = 0;
     const activeSalesDays = dailySeries.filter((x) => x.sales > 0);
@@ -328,7 +734,6 @@
     const hitTargetDays = activeSalesDays.filter((x) => x.daily_target > 0 && x.sales >= x.daily_target).length;
     const bestDay = activeSalesDays.reduce((best, cur) => (!best || cur.sales > best.sales ? cur : best), null);
 
-    // Qty & SKU stats
     const totalQty = filteredArtikel.reduce((s, x) => s + x.qty, 0);
     const totalArtSales = filteredArtikel.reduce((s, x) => s + getArticlePrice(x), 0);
     const skuMap = new Map();
@@ -336,7 +741,6 @@
 
     for (const item of filteredArtikel) {
       const val = getArticlePrice(item);
-      // SKU aggregation
       const key = item.sku || item.article;
       if (!skuMap.has(key)) {
         skuMap.set(key, {
@@ -353,7 +757,6 @@
       sObj.sales += val;
       sObj.dates.add(item.date);
 
-      // Category aggregation
       if (!catMap.has(item.category)) {
         catMap.set(item.category, { category: item.category, sales: 0, qty: 0, tx: 0 });
       }
@@ -374,7 +777,6 @@
       .map((c) => ({ ...c, sharePct: totalArtSales > 0 ? (c.sales / totalArtSales) * 100 : 0 }))
       .sort((a, b) => b.sales - a.sales);
 
-    // Day of week aggregation
     const dowStats = DAY_ORDER.map((dayName) => {
       const matching = dailySeries.filter((x) => x.day_name === dayName && x.sales > 0);
       const total = matching.reduce((s, x) => s + x.sales, 0);
@@ -387,7 +789,6 @@
       };
     });
 
-    // SMT Leaderboard & Heatmap
     const coreTargetMap = new Map(d.smt_roster.map((r) => [r.name, r.target]));
     const smtAgg = new Map();
 
@@ -974,7 +1375,6 @@
       return rows;
     }
 
-    // daily-rekap
     let rows = a.dailySeries.slice();
     if (q) {
       rows = rows.filter((r) =>
@@ -1253,6 +1653,7 @@
 
   function updateCountdownUI() {
     const badge = $("countdown-badge");
+    if (!badge) return;
     if (state.autoRefreshSec <= 0) {
       badge.textContent = "Manual";
     } else {
@@ -1292,7 +1693,6 @@
     const savedTheme = localStorage.getItem("rom_theme");
     if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
 
-    // Date inputs & presets
     $("filter-date-start").addEventListener("change", (e) => {
       state.filters.dateStart = e.target.value;
       state.page = 1;
@@ -1402,7 +1802,6 @@
     $("btn-close-drawer").addEventListener("click", closeDrawer);
     $("drawer-backdrop").addEventListener("click", closeDrawer);
 
-    // Config Modal
     const openModal = () => {
       $("input-spreadsheet-url").value = state.raw?.spreadsheet_url || "";
       $("modal-config").classList.remove("hidden");
@@ -1416,20 +1815,11 @@
       e.preventDefault();
       const val = $("input-spreadsheet-url").value.trim();
       if (!val) return;
-      try {
-        const res = await fetch("/api/config", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ spreadsheet_url_or_id: val }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || "Gagal menghubungkan spreadsheet");
-        closeModal();
-        showToast("Spreadsheet berhasil diperbarui!");
-        await fetchDashboard(true);
-      } catch (err) {
-        showToast(`Error: ${err.message}`, 5000);
-      }
+      const newId = extractSpreadsheetId(val);
+      localStorage.setItem("rom_spreadsheet_id", newId);
+      closeModal();
+      showToast("Spreadsheet berhasil diperbarui!");
+      await fetchDashboard(true);
     });
   }
 
